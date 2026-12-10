@@ -123,6 +123,7 @@ function Invoke-AzDoBranchAwareSetup {
         $branchStates += $branchState
     }
 
+    $d365AppConfigurationEditorScript = (Get-Command -Name Invoke-SetupD365AppConfigurationEditor -CommandType Function).ScriptBlock
     $wizardState = [pscustomobject]@{
         RepositoryRoot       = $MainRepoWorkingRoot
         RepositoryBranch     = [string]$DefaultBranch
@@ -135,6 +136,9 @@ function Invoke-AzDoBranchAwareSetup {
         BuildValidationEnvironmentConfiguration = (Get-OptionalObjectPropertyValue -InputObject $existingSetupState -PropertyName 'ExistingBuildValidationEnvironment')
         DataEntries = @(Get-SetupDataEntriesFromConfig -ConfigPath (Join-Path $MainRepoWorkingRoot 'alm-config.psd1'))
         DataEntriesChanged = $false
+        D365Apps = @(Get-SetupD365AppConfiguration -Configuration (Get-AlmConfigForSetup -ConfigPath (Join-Path $MainRepoWorkingRoot 'alm-config.psd1')))
+        D365AppsChanged = $false
+        D365AppSourceBranch = $null
         DataJobSettings = Get-SetupDataJobSettingsFromConfig -ConfigPath (Join-Path $MainRepoWorkingRoot 'alm-config.psd1')
         DataJobSettingsChanged = $false
         AssetsAndHooks = Get-SetupDeploymentAssetAndHookConfiguration -Config (Get-AlmConfigForSetup -ConfigPath (Join-Path $MainRepoWorkingRoot 'alm-config.psd1'))
@@ -783,6 +787,55 @@ function Invoke-AzDoBranchAwareSetup {
             }
         },
         [pscustomobject]@{
+            Name = 'Configure Dynamics 365 apps'
+            Help = Get-SetupStepHelpText -Name 'Configure Dynamics 365 apps'
+            HelpDocRelativePath = 'docs/setup/d365-apps.md'
+            IsOptional = $true
+            InputSignature = {
+                $branchInputs = @(
+                    foreach ($branchState in $wizardState.BranchStates) {
+                        "$($branchState.BranchName)|$(Get-SetupD365AppEnvironmentUrl -BranchState $branchState)"
+                    }
+                )
+                "$($branchInputs -join ';')|$(Get-SetupD365AppConfigurationSummary -Applications @($wizardState.D365Apps) -SourceBranch $wizardState.D365AppSourceBranch)"
+            }
+            Summary = {
+                Get-SetupD365AppConfigurationSummary `
+                    -Applications @($wizardState.D365Apps) `
+                    -SourceBranch $wizardState.D365AppSourceBranch
+            }
+            SubItems = {
+                Get-SetupD365AppMenuItem -Applications @($wizardState.D365Apps)
+            }
+            Action = {
+                param($menuTarget)
+                $menuTargetKind = ''
+                $initialAppName = ''
+                if ($null -ne $menuTarget) {
+                    $menuTargetKind = [string]$menuTarget.Kind
+                    if ($menuTargetKind -eq 'D365App') {
+                        $initialAppName = [string]$menuTarget.UniqueName
+                    }
+                }
+                $initialAppAction = if ($menuTargetKind -eq 'AddD365App') { 'Add' } else { '' }
+
+                $result = & $d365AppConfigurationEditorScript `
+                    -InitialApps @($wizardState.D365Apps) `
+                    -BranchStates @($wizardState.BranchStates) `
+                    -SourceBranch $wizardState.D365AppSourceBranch `
+                    -InitialAction $initialAppAction `
+                    -InitialAppName $initialAppName `
+                    -TenantId $TenantId `
+                    -HelpDocRelativePath 'docs/setup/d365-apps.md' `
+                    -HelpRef $ALM4DataverseRef
+                $wizardState.D365Apps = @($result.Applications)
+                $wizardState.D365AppSourceBranch = [string]$result.SourceBranch
+                if ($result.Changed) {
+                    $wizardState.D365AppsChanged = $true
+                }
+            }.GetNewClosure()
+        },
+        [pscustomobject]@{
             Name = 'Configure Solution Checker'
             Help = Get-SetupStepHelpText -Name 'Configure Solution Checker'
             HelpDocRelativePath = 'docs/config/alm-config.md'
@@ -1186,7 +1239,10 @@ function Invoke-AzDoBranchAwareSetup {
                     -UseAlm4DataverseExtension $UseAlm4DataverseExtension `
                     -BranchStates @($wizardState.BranchStates) `
                     -ProviderOptions $ProviderOptions `
-                    -ConfigurationSettings $wizardState.ConfigurationSettings `
+                    -ConfigurationSettings (Get-SetupConfigurationWriteSetting `
+                        -Settings $wizardState.ConfigurationSettings `
+                        -D365Apps @($wizardState.D365Apps) `
+                        -PersistD365Apps:$wizardState.D365AppsChanged) `
                     -SolutionData $wizardState.SolutionData `
                     -Data $(if ($wizardState.DataEntriesChanged) { @($wizardState.DataEntries) } else { $null }) `
                     -DataJobSettings $(if ($wizardState.DataJobSettingsChanged) { $wizardState.DataJobSettings } else { $null }) `
@@ -1396,7 +1452,10 @@ function Invoke-AzDoBranchAwareSetup {
             -UseAlm4DataverseExtension $UseAlm4DataverseExtension `
             -WizardState $wizardState `
             -ProviderOptions $ProviderOptions `
-            -ConfigurationSettings $wizardState.ConfigurationSettings `
+            -ConfigurationSettings (Get-SetupConfigurationWriteSetting `
+                -Settings $wizardState.ConfigurationSettings `
+                -D365Apps @($wizardState.D365Apps) `
+                -PersistD365Apps:$wizardState.D365AppsChanged) `
             -ApplyConfig:$ApplyConfig
         if ($PostApplyAction) {
             & $PostApplyAction $applyResult
@@ -1424,7 +1483,10 @@ function Invoke-AzDoBranchAwareSetup {
             -UseAlm4DataverseExtension $UseAlm4DataverseExtension `
             -WizardState $wizardState `
             -ProviderOptions $ProviderOptions `
-            -ConfigurationSettings $wizardState.ConfigurationSettings `
+            -ConfigurationSettings (Get-SetupConfigurationWriteSetting `
+                -Settings $wizardState.ConfigurationSettings `
+                -D365Apps @($wizardState.D365Apps) `
+                -PersistD365Apps:$wizardState.D365AppsChanged) `
             -ApplyConfig:$ApplyConfig
         if ($PostApplyAction) {
             & $PostApplyAction $applyResult
