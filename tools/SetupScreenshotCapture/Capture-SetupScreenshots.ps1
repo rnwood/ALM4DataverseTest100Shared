@@ -305,7 +305,7 @@ function Get-CaptureScene {
         [pscustomobject]@{
             Name = 'github-menu-existing-repository'
             Provider = 'common'
-            ExpectedText = 'Deployment: PROD -'
+            ExpectedText = 'msdyn_SalesApp'
             Rows = 84
             Interactions = @()
             WebWaitText = 'PREVIEW: Show project dashboard'
@@ -329,7 +329,7 @@ function Get-CaptureScene {
         [pscustomobject]@{
             Name = 'azdo-menu-existing-repository'
             Provider = 'common'
-            ExpectedText = 'Deployment: PROD -'
+            ExpectedText = 'msdyn_SalesApp'
             Rows = 48
             Interactions = @()
             WebWaitText = 'PREVIEW: Show project dashboard'
@@ -3686,6 +3686,7 @@ IsOptional = $true
             @(
                 $branchStepName,
                 'Configure solutions',
+                'Configure Dynamics 365 apps',
                 'Configure environment settings',
                 'Configure plug-ins, Code Apps and web resources',
                 'Configure data',
@@ -3699,6 +3700,7 @@ IsOptional = $true
             @(
                 $branchStepName,
                 'Configure solutions',
+                'Configure Dynamics 365 apps',
                 'Configure environment settings',
                 'Configure plug-ins, Code Apps and web resources',
                 'Configure data',
@@ -3708,9 +3710,21 @@ IsOptional = $true
                 'Advanced'
             )
         }
+        $sampleD365Apps = if ($isExistingRepository) {
+            @(
+                [ordered]@{ uniqueName = 'msdyn_SalesApp'; minimumVersion = '1.2.3.4' }
+                [ordered]@{ uniqueName = 'msdyn_CustomerService' }
+            )
+        }
+        else {
+            @()
+        }
         $branchSummaries = if ($isExistingRepository) {
             @{
                 'Configure solutions' = 'develop: Core, Sales'
+                'Configure Dynamics 365 apps' = Get-SetupD365AppConfigurationSummary `
+                    -Applications $sampleD365Apps `
+                    -SourceBranch 'develop'
                 'Configure plug-ins, Code Apps and web resources' = '1 mapping'
                 'Configure data' = '2 entries: categories, contoso_setting'
                 'Configure assets and hooks' = '1 asset; 1 hook stage: postDeploy'
@@ -3895,6 +3909,13 @@ IsOptional = $true
                     if (-not $isExistingRepository) {
                         Add-Member -InputObject $step -NotePropertyName 'Warning' -NotePropertyValue 'Recommended: add at least one solution.'
                     }
+                }
+                elseif ($stepName -eq 'Configure Dynamics 365 apps') {
+                    Add-Member `
+                        -InputObject $step `
+                        -NotePropertyName 'SubItems' `
+                        -NotePropertyValue @(Get-SetupD365AppMenuItem -Applications $sampleD365Apps)
+                    Add-Member -InputObject $step -NotePropertyName 'IsOptional' -NotePropertyValue $true
                 }
                 elseif ($stepName -eq 'Configure plug-ins, Code Apps and web resources') {
                     Add-Member `
